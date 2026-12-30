@@ -368,8 +368,8 @@ class ShoppingData:
 
 
 def _fed_list(household: Household, name: str) -> dict[str, Any] | None:
-    """Return the list with this name. The first one has the shopping list."""
-    return find_by_name(household["lists"][1:], " ".join(name.split()))
+    """Return the list with this name."""
+    return find_by_name(household["lists"], " ".join(name.split()))
 
 
 def _import(household: Household, call: dict[str, Any]) -> None:

@@ -5,8 +5,8 @@ integration shows each list as a to-do entity. We copy each open item, and take
 it off Alexa's list only once ours is saved.
 
 Alexa's built-in shopping list feeds the household's first list. A list someone
-made in Alexa feeds the household's list with the same name. It never feeds the
-first list, so an old Alexa list that happens to be called Grocery stays put.
+made in Alexa feeds the household's list with the same name. If Alexa has two
+lists with that name, both do.
 """
 
 from datetime import timedelta

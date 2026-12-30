@@ -94,7 +94,7 @@ def items(data):
 def test_open_items_move_and_everything_else_stays(tmp_path):
     shop = FakeList("Shopping", "shop", [item("1", "Milk"), item("2", "Eggs", DONE)])
     todo = FakeList("To-do", "todo", [item("3", "Call mom")])
-    custom = FakeList("grocery", None, [item("4", "Bread")])
+    custom = FakeList("Party", None, [item("4", "Bread")])
 
     async def scenario(hass, data):
         await AlexaImport(hass, data).async_import()
@@ -326,3 +326,29 @@ def test_a_new_item_on_a_matching_list_is_noticed(tmp_path):
         assert costco.names == []
 
     run(tmp_path, scenario, costco)
+
+
+def test_every_alexa_list_called_grocery_feeds_grocery(tmp_path):
+    shop = FakeList("Shopping", "shop", [item("1", "Milk")])
+    first = FakeList("grocery", None, [item("2", "milk"), item("3", "Tea")])
+    second = FakeList("Grocery", None, [item("4", "Paint"), item("5", "Old", DONE)])
+
+    async def scenario(hass, data):
+        await data.async_import(
+            {
+                "household": "Home",
+                "lists": ["Grocery", "Hardware"],
+                "items": {"Tools": [{"name": "Paint", "lists": ["Hardware"]}]},
+                "stores": {},
+            }
+        )
+        await AlexaImport(hass, data).async_import()
+        grocery, hardware = (entry["id"] for entry in data.households[0]["lists"])
+        assert {i["name"]: i["lists"] for i in items(data)} == {
+            "Milk": [grocery],
+            "Tea": [grocery],
+            "Paint": [hardware, grocery],  # Asked for on Grocery by name.
+        }
+        assert (shop.names, first.names, second.names) == ([], [], ["Old"])
+
+    run(tmp_path, scenario, shop, first, second)

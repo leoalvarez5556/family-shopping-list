@@ -34,14 +34,15 @@ to my Hardware list". This needs Home Assistant's own
 **Alexa Devices** integration, signed in to the Amazon account your Echos use.
 There is nothing to set up in this app.
 
-- For each list besides the first, make a list in Alexa with the same name. Capitals
+- For any other list, make a list in Alexa with the same name. Capitals
   don't matter. Home Assistant notices new Alexa lists once a day, or when you
   reload Alexa Devices.
 - Anything on a matching Alexa list moves over, including items that were already
-  there. The household's first list is fed only by Alexa's built-in shopping list.
+  there. Alexa's built-in shopping list goes to the household's first list.
 
 - Open items on Alexa's built-in shopping list move to the first household, marked
-  as added by Alexa. A name you already have goes to its usual lists and category. Other Alexa lists and completed items are left alone.
+  as added by Alexa. A name you already have goes to its usual lists and category.
+  Alexa lists with no match here, and completed items, are left alone.
 - An item is taken off Alexa's list only after yours is saved.
 - An item that is already on your list and not checked off is not added again.
 - Items added while Home Assistant was off move over when it starts.
