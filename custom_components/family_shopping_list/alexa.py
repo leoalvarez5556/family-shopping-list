@@ -1,8 +1,12 @@
-"""Moves items from Alexa's shopping list to the family list.
+"""Moves items from Alexa's lists to the household's lists.
 
 Alexa saves what it hears to its own list. Home Assistant's Alexa Devices
-integration shows that list as a to-do entity. We copy each open item to the
-family list, and take it off Alexa's list only once ours is saved.
+integration shows each list as a to-do entity. We copy each open item, and take
+it off Alexa's list only once ours is saved.
+
+Alexa's built-in shopping list feeds the household's first list. A list someone
+made in Alexa feeds the household's list with the same name. It never feeds the
+first list, so an old Alexa list that happens to be called Grocery stays put.
 """
 
 from datetime import timedelta
@@ -40,17 +44,16 @@ COOLDOWN_SECONDS = 2
 CHECK_EVERY = timedelta(minutes=5)
 
 
-def _is_alexa_shopping_list(entry: er.RegistryEntry | None) -> bool:
+def _is_alexa_list(entry: er.RegistryEntry | None) -> bool:
     return (
         entry is not None
         and entry.domain == TODO_DOMAIN
         and entry.platform == ALEXA_PLATFORM
-        and entry.translation_key == ALEXA_SHOPPING_LIST
     )
 
 
 class AlexaImport:
-    """Watches Alexa's shopping list."""
+    """Watches Alexa's lists."""
 
     def __init__(self, hass: HomeAssistant, data: ShoppingData) -> None:
         """Initialize."""
@@ -73,9 +76,7 @@ class AlexaImport:
 
         @callback
         def changed(event: Event[EventStateChangedData]) -> None:
-            if _is_alexa_shopping_list(
-                self._registry.async_get(event.data["entity_id"])
-            ):
+            if _is_alexa_list(self._registry.async_get(event.data["entity_id"])):
                 self._debouncer.async_schedule_call()
 
         @callback
@@ -105,19 +106,27 @@ class AlexaImport:
             # Saving is put off until the very end, so it can't be confirmed.
             return
         for entry in list(self._registry.entities.values()):
-            if not _is_alexa_shopping_list(entry):
+            if not _is_alexa_list(entry):
+                continue
+            if entry.translation_key == ALEXA_SHOPPING_LIST:
+                list_name = None
+            elif entry.translation_key is None and self._data.alexa_feeds(
+                entry.original_name
+            ):
+                list_name = entry.original_name
+            else:
                 continue
             state = self._hass.states.get(entry.entity_id)
             if state is None or state.state in (STATE_UNAVAILABLE, STATE_UNKNOWN):
                 continue
             try:
-                await self._async_import_list(entry.entity_id)
+                await self._async_import_list(entry.entity_id, list_name)
             except HomeAssistantError as err:
                 self._report(entry.entity_id, "Could not import Alexa's list: %s", err)
             else:
                 self._reported.discard(entry.entity_id)
 
-    async def _async_import_list(self, entity_id: str) -> None:
+    async def _async_import_list(self, entity_id: str, list_name: str | None) -> None:
         response = await self._hass.services.async_call(
             TODO_DOMAIN,
             "get_items",
@@ -140,7 +149,7 @@ class AlexaImport:
         if not ops:
             return
 
-        result = await self._data.async_hear(ops, ADDED_BY)
+        result = await self._data.async_hear(ops, ADDED_BY, list_name)
         for rejected in result["rejected"]:
             self._report(
                 rejected["op_id"],

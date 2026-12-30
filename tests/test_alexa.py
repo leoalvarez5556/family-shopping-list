@@ -94,7 +94,7 @@ def items(data):
 def test_open_items_move_and_everything_else_stays(tmp_path):
     shop = FakeList("Shopping", "shop", [item("1", "Milk"), item("2", "Eggs", DONE)])
     todo = FakeList("To-do", "todo", [item("3", "Call mom")])
-    custom = FakeList("Grocery", None, [item("4", "Bread")])
+    custom = FakeList("grocery", None, [item("4", "Bread")])
 
     async def scenario(hass, data):
         await AlexaImport(hass, data).async_import()
@@ -275,3 +275,54 @@ def test_only_the_household_that_uses_alexa_gets_the_items(tmp_path):
         assert [on_list(h) for h in data.households] == [["Milk"], []]
 
     run(tmp_path, scenario, shop)
+
+
+def test_a_list_made_in_alexa_feeds_the_list_with_its_name(tmp_path):
+    costco = FakeList("CostCo", None, [item("1", "paper towel"), item("2", "Kayak")])
+    costco.fail = {"2"}
+    todo = FakeList("Costco ", "todo", [item("3", "Call mom")])
+    other = FakeList("Party", None, [item("4", "Balloons")])
+
+    async def scenario(hass, data):
+        await data.async_import(
+            {
+                "household": "Home",
+                "lists": ["Grocery", "Costco"],
+                "items": {"Paper": ["Paper Towels"]},
+                "stores": {},
+            }
+        )
+        await AlexaImport(hass, data).async_import()
+        grocery, warehouse = (entry["id"] for entry in data.households[0]["lists"])
+        lists = {i["name"]: i["lists"] for i in items(data)}
+        assert lists == {"Paper Towels": [grocery, warehouse], "Kayak": [warehouse]}
+        assert names(data) == ["Kayak", "Paper Towels"]
+        assert costco.names == ["Kayak"]  # Amazon refused, so it is tried again.
+        assert todo.names == ["Call mom"]
+        assert other.names == ["Balloons"]
+
+        costco.fail = set()
+        await AlexaImport(hass, data).async_import()
+        assert costco.names == []
+        assert names(data) == ["Kayak", "Paper Towels"]
+
+    run(tmp_path, scenario, costco, todo, other)
+
+
+def test_a_new_item_on_a_matching_list_is_noticed(tmp_path):
+    costco = FakeList("Costco", None, [])
+
+    async def scenario(hass, data):
+        await data.async_import(
+            {"household": "Home", "lists": ["Grocery", "Costco"], "items": {}, "stores": {}}
+        )
+        with patch.object(alexa, "COOLDOWN_SECONDS", 0.05):
+            stop = AlexaImport(hass, data).async_start()
+        await asyncio.sleep(0.1)
+        costco.hear("1", "Kayak")
+        await asyncio.sleep(0.3)
+        stop()
+        assert names(data) == ["Kayak"]
+        assert costco.names == []
+
+    run(tmp_path, scenario, costco)

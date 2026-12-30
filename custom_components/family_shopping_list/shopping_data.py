@@ -247,8 +247,19 @@ class ShoppingData:
         return state
 
     # ---- Alexa ----
-    async def async_hear(self, heard: list[dict[str, str]], source: str) -> dict:
-        """Add spoken items to the household that uses Alexa."""
+    def alexa_feeds(self, name: str | None) -> bool:
+        """Return whether a list made in Alexa has a list here to feed."""
+        household = next((h for h in self._households.values() if h["alexa"]), None)
+        return bool(name and household and _fed_list(household, name))
+
+    async def async_hear(
+        self, heard: list[dict[str, str]], source: str, list_name: str | None = None
+    ) -> dict:
+        """Add spoken items to the household that uses Alexa.
+
+        Without a list name, known items go to their usual lists and new ones to
+        the first list. With one, the item goes on that list as well.
+        """
         acked: list[str] = []
         rejected: list[dict[str, str]] = []
 
@@ -259,14 +270,19 @@ class ShoppingData:
             household = next((h for h in households.values() if h["alexa"]), None)
             if household is None:
                 return False, None
+            given = {}
+            if list_name is not None:
+                if (fed := _fed_list(household, list_name)) is None:
+                    return False, None
+                given = {"list": fed["id"]}
             for item in heard:
                 op_id = item["op_id"]
                 if op_id not in done:
                     try:
                         name = clean_name(item["name"])
-                        op = {"type": "add", "id": op_id, "name": name}
+                        op = {"type": "add", "id": op_id, "name": name, **given}
                         if known := find_spoken(household, name):
-                            op = {"type": "want", "id": known["id"]}
+                            op = {"type": "want", "id": known["id"], **given}
                         apply(household, op, source, dt_util.utcnow().isoformat())
                     except InvalidOp as err:
                         rejected.append({"op_id": op_id, "reason": str(err)})
@@ -349,6 +365,11 @@ class ShoppingData:
             return True, _summary(copy)
 
         return await self.async_change(change)
+
+
+def _fed_list(household: Household, name: str) -> dict[str, Any] | None:
+    """Return the list with this name. The first one has the shopping list."""
+    return find_by_name(household["lists"][1:], " ".join(name.split()))
 
 
 def _import(household: Household, call: dict[str, Any]) -> None:

@@ -29,9 +29,16 @@ screen, and keep working without a signal.
 
 ## Alexa
 
-Say "Alexa, add milk to my shopping list". This needs Home Assistant's own
+Say "Alexa, add milk to my shopping list", or name another list: "Alexa, add paint
+to my Hardware list". This needs Home Assistant's own
 **Alexa Devices** integration, signed in to the Amazon account your Echos use.
 There is nothing to set up in this app.
+
+- For each list besides the first, make a list in Alexa with the same name. Capitals
+  don't matter. Home Assistant notices new Alexa lists once a day, or when you
+  reload Alexa Devices.
+- Anything on a matching Alexa list moves over, including items that were already
+  there. The household's first list is fed only by Alexa's built-in shopping list.
 
 - Open items on Alexa's built-in shopping list move to the first household, marked
   as added by Alexa. A name you already have goes to its usual lists and category. Other Alexa lists and completed items are left alone.
