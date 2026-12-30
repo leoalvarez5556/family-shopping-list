@@ -1,0 +1,35 @@
+import_items:
+  fields:
+    household:
+      required: true
+      example: Home
+      selector:
+        text:
+    lists:
+      example: '["Grocery", "Hardware store"]'
+      selector:
+        object:
+    items:
+      example: '{"Produce": ["Apples", {"name": "Limes", "notes": "Small ones"}]}'
+      selector:
+        object:
+    stores:
+      example: '{"Corner store": {"lists": ["Grocery"], "order": ["Produce", "Dairy"]}}'
+      selector:
+        object:
+copy_household:
+  fields:
+    household:
+      required: true
+      example: Home
+      selector:
+        text:
+    new_household:
+      required: true
+      example: Cabin
+      selector:
+        text:
+    leave_out:
+      example: '["Birthday cake"]'
+      selector:
+        object:
