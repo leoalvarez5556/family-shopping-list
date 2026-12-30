@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#1f6f4a" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Shopping" />
+    <title>Family Shopping List</title>
+    <link rel="manifest" href="/family_shopping_list/manifest.webmanifest" />
+    <link rel="icon" href="/family_shopping_list/icon-192.png" />
+    <link rel="apple-touch-icon" href="/family_shopping_list/icon-180.png" />
+    <link rel="stylesheet" href="/family_shopping_list/app.css" />
+    <script type="module" src="/family_shopping_list/app.js"></script>
+  </head>
+  <body>
+    <header>
+      <h1>Shopping list</h1>
+      <p id="status" role="status"></p>
+    </header>
+    <main>
+      <p id="message" class="message" role="alert" hidden></p>
+      <section id="welcome" hidden>
+        <p>Sign in with your Home Assistant account to see the family list.</p>
+      </section>
+      <button id="sign-in" class="primary" type="button" hidden>Sign in</button>
+      <section id="list" hidden>
+        <form id="add">
+          <label for="name" class="sr">Add an item</label>
+          <input id="name" maxlength="200" placeholder="Add an item" autocomplete="off" enterkeyhint="done" />
+          <button class="primary">Add</button>
+        </form>
+        <ul id="items"></ul>
+        <p id="empty">Nothing on the list yet.</p>
+        <button id="complete" type="button" hidden>Shopping complete</button>
+      </section>
+      <details id="checks">
+        <summary>Phone check</summary>
+        <dl id="check-list"></dl>
+        <button id="sign-out" type="button" hidden>Sign out</button>
+      </details>
+    </main>
+  </body>
+</html>
