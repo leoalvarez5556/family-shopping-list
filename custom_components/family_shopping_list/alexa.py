@@ -136,19 +136,11 @@ class AlexaImport:
                 continue
             op_id = uuid5(NAMESPACE_OID, f"{ALEXA_PLATFORM}:{uid}").hex
             uids[op_id] = uid
-            ops.append(
-                {
-                    "op_id": op_id,
-                    "type": "add",
-                    "id": op_id,
-                    "name": item.get("summary"),
-                    "if_missing": True,
-                }
-            )
+            ops.append({"op_id": op_id, "name": item.get("summary")})
         if not ops:
             return
 
-        result = await self._data.async_sync(ops, ADDED_BY)
+        result = await self._data.async_hear(ops, ADDED_BY)
         for rejected in result["rejected"]:
             self._report(
                 rejected["op_id"],

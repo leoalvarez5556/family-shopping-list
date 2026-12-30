@@ -6,5 +6,26 @@
         "description": "Add the shared family shopping list to Home Assistant?"
       }
     }
+  },
+  "services": {
+    "import_items": {
+      "name": "Import items",
+      "description": "Adds lists, categories, items and stores to a household by name. The household is made if it does not exist. Items that already have a category are left alone.",
+      "fields": {
+        "household": { "name": "Household", "description": "Name of the household." },
+        "lists": { "name": "Lists", "description": "Lists to have. Items go on the first one unless they say otherwise." },
+        "items": { "name": "Items", "description": "Categories, each with its items." },
+        "stores": { "name": "Stores", "description": "Stores, each with its lists and the order of its categories." }
+      }
+    },
+    "copy_household": {
+      "name": "Copy household",
+      "description": "Starts a new household with the lists, categories and items of another one. Stores, members and what is on the list are not copied.",
+      "fields": {
+        "household": { "name": "Household", "description": "Name of the household to copy." },
+        "new_household": { "name": "New household", "description": "Name of the new household." },
+        "leave_out": { "name": "Leave out", "description": "Names of items and categories to leave out." }
+      }
+    }
   }
 }

@@ -1,11 +1,22 @@
 # Family Shopping List
 
-A shared shopping list that runs inside Home Assistant, opens from the phone's
-home screen, and keeps working without a signal.
+Shared shopping lists that run inside Home Assistant, open from the phone's home
+screen, and keep working without a signal.
 
-**Status: step 2 of 5, a bare-bones trial.** It has one plain list. Its purpose
-is to prove sign-in, remote access, offline use and Alexa before the full app is
-built. List types, categories and stores come later.
+## What it does
+
+- **Lists** such as Grocery or Hardware, up to ten. An item can be on several, and
+  checking it off once clears it from all of them.
+- **Categories.** Each item is filed once and remembered. New items wait under
+  Uncategorized, which is always last. Typing offers the items you already have.
+- **Stores.** Pick one, and its lists are shown together in that store's walking
+  order. A store can keep an item under a different category than usual.
+- **Shopping complete** clears checked items. Whatever is left checked is cleared
+  at 3 AM.
+- **Households.** Each has its own lists, items, categories and stores. An
+  administrator chooses who is in which, under **Settings > Households and
+  people**. People see only their own households.
+- **Alexa**, described below.
 
 ## How it works
 
@@ -22,24 +33,28 @@ Say "Alexa, add milk to my shopping list". This needs Home Assistant's own
 **Alexa Devices** integration, signed in to the Amazon account your Echos use.
 There is nothing to set up in this app.
 
-- Open items on Alexa's built-in shopping list move to the family list, marked as
-  added by Alexa. Other Alexa lists and completed items are left alone.
-- An item is taken off Alexa's list only after the family list is saved.
-- An item that is already on the family list and not checked off is not added
-  again.
+- Open items on Alexa's built-in shopping list move to the first household, marked
+  as added by Alexa. A name you already have goes to its usual lists and category. Other Alexa lists and completed items are left alone.
+- An item is taken off Alexa's list only after yours is saved.
+- An item that is already on your list and not checked off is not added again.
 - Items added while Home Assistant was off move over when it starts.
 - If the live connection to Amazon drops for a moment, an item added during the gap
   can wait until the next Alexa item or a restart. Alexa Devices does not re-read
   the list by itself.
 
-## Install the trial
+## Install
 
 1. In Home Assistant's Marketplace, add this repository as a custom repository
    (type: integration) and install **Family Shopping List**.
 2. Go to **Settings > Devices & services > Add integration** and choose
    **Family Shopping List**.
 
-Later updates need a Home Assistant restart.
+Later updates need a Home Assistant restart. Then open the app twice: the first
+time it fetches the new version, the second time it uses it.
+
+Administrators start in a household called Home. The actions
+`family_shopping_list.import_items` and `family_shopping_list.copy_household` load
+a whole catalog, or start a household from another one.
 
 ## Try it on a phone
 

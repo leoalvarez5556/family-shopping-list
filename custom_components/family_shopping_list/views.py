@@ -37,7 +37,7 @@ def load_app_files(version: str) -> dict[str, tuple[bytes, str]]:
     for path in (Path(__file__).parent / "app").iterdir():
         if content_type := CONTENT_TYPES.get(path.suffix):
             body = path.read_bytes()
-            if path.name in ("app.js", "sw.js"):
+            if path.suffix == ".js":
                 body = body.replace(b"__VERSION__", version.encode())
             files[path.name] = (body, content_type)
     return files
@@ -104,12 +104,11 @@ class SyncView(HomeAssistantView):
         ):
             return self.json_message("Invalid changes", HTTPStatus.BAD_REQUEST)
 
-        user = request[KEY_HASS_USER]
-        name = user.name or "Someone"
+        tag = body.get("tag")
         try:
-            result = await data.async_sync(ops, name)
+            result = await data.async_sync(
+                ops, request[KEY_HASS_USER], tag if isinstance(tag, str) else None
+            )
         except InvalidOp as err:
             return self.json_message(str(err), HTTPStatus.BAD_REQUEST)
-        return self.json(
-            {**result, "user": name}, headers={"Cache-Control": "no-store"}
-        )
+        return self.json(result, headers={"Cache-Control": "no-store"})

@@ -89,8 +89,22 @@ async function setUp() {
   return { token, samId: created.user.id, entryId: done.body.result.entry_id };
 }
 
+const serverState = async (token) => (await api(SYNC, { token, json: { ops: [] } })).body.state;
+const serverList = async (token) =>
+  Object.values((await serverState(token)).households[0].items).filter((i) => i.wanted).map((i) => i.name).sort();
+const callAction = (token, action, json) =>
+  api(`/api/services/family_shopping_list/${action}?return_response`, { token, json });
+const groupsOf = (page) =>
+  page.locator("#items section").evaluateAll((all) =>
+    all.map((s) => [s.querySelector("h2").textContent, ...[...s.querySelectorAll(".name")].map((n) => n.textContent)].join(" | ")));
+const row = (page, name) => page.locator("#items li").filter({ has: page.getByText(name, { exact: true }) });
+const closeSettings = (page) => page.locator("#settings").getByRole("button", { name: "Done" }).click();
+const openSetting = async (page, ...path) => {
+  await page.click("#open-settings");
+  for (const name of path) await page.locator("#settings ul button").filter({ hasText: name }).first().click();
+};
 const names = (page) => page.locator("#items .name").allTextContents();
-const status = (page, text) => page.locator("#status").filter({ hasText: text }).waitFor({ timeout: 30_000 });
+const status = (page, text) => page.locator("#status").filter({ hasText: text }).waitFor({ timeout: 15_000 });
 const addItem = async (page, name) => {
   await page.fill("#name", name);
   await page.press("#name", "Enter");
@@ -106,8 +120,26 @@ async function signIn(page, username) {
   await status(page, "Up to date");
 }
 
+const CATALOG = {
+  household: "Home",
+  lists: ["Grocery", "Hardware store"],
+  items: {
+    Produce: ["Apples", "Bananas", "Green Onions"],
+    Dairy: ["Butter", "Yogurt"],
+    "Black Beans Aisle": ["Black Beans"],
+    International: ["Tortillas"],
+    Tools: [{ name: "Duct Tape", lists: ["Hardware store"] }, { name: "Batteries", lists: ["Grocery", "Hardware store"] }],
+  },
+  stores: {
+    "Corner Market": { lists: ["Grocery"], order: ["International", "Dairy", "Produce"] },
+    "Tool Barn": { lists: ["Hardware store"] },
+  },
+};
+
 const results = [];
 async function test(name, run) {
+  // Later tests build on earlier ones, so stop at the first failure.
+  if (results.includes(false)) return;
   try {
     await run();
     results.push(true);
@@ -125,6 +157,7 @@ async function test(name, run) {
   const phone = async (device) => {
     const { defaultBrowserType, ...options } = devices[device];
     const context = await browser.newContext(options);
+    context.setDefaultTimeout(10_000);
     const page = await context.newPage();
     page.problems = [];
     page.on("pageerror", (error) => page.problems.push(String(error)));
@@ -177,9 +210,20 @@ async function test(name, run) {
     await signIn(leo, "owner");
     await signIn(sam, "sam");
   });
+  await test("someone who isn't in a household sees nothing until an administrator adds them", async () => {
+    await sam.getByText("you aren't in a household yet").waitFor();
+    assert.equal(await sam.isVisible("#list"), false);
+    await openSetting(leo, "Households and people", "Home");
+    await leo.getByRole("checkbox", { name: "Sam" }).check();
+    await closeSettings(leo);
+    await sam.locator("#list").waitFor({ timeout: 15_000 });
+    await openSetting(sam);
+    assert.equal(await sam.getByText("Households and people").count(), 0);
+    await closeSettings(sam);
+  });
   await test("an item added by one person reaches the other by itself, with their name", async () => {
     await addItem(leo, "Milk");
-    await sam.getByText("Milk").waitFor({ timeout: 15_000 });
+    await row(sam, "Milk").waitFor({ timeout: 15_000 });
     assert.equal(await sam.locator("#items .by").first().textContent(), "Owner");
   });
   await test("item names are shown as text, never run as code", async () => {
@@ -210,10 +254,10 @@ async function test(name, run) {
     await status(leo, "Up to date");
     await syncNow(sam);
     const expected = ["<img src=x onerror=alert(1)>", "Bread", "Eggs", "Milk"];
-    await sam.getByText("Bread").waitFor();
+    await row(sam, "Bread").waitFor();
     assert.deepEqual(await names(sam), expected);
     await syncNow(leo);
-    await leo.getByText("Eggs").waitFor();
+    await row(leo, "Eggs").waitFor();
     assert.deepEqual(await names(leo), expected);
   });
   await test("a change whose answer was lost is not applied twice", async () => {
@@ -251,6 +295,156 @@ async function test(name, run) {
     assert.equal((await names(leo)).includes("Milk"), false);
     assert.equal((await names(leo)).includes("Bread"), true);
   });
+  await test("a catalog can be loaded, by an administrator only", async () => {
+    const [samToken] = [await sam.evaluate(() => JSON.parse(localStorage["fsl.auth"]).access)];
+    assert.notEqual((await callAction(samToken, "import_items", CATALOG)).status, 200);
+    const loaded = await callAction(token, "import_items", CATALOG);
+    assert.equal(loaded.status, 200, JSON.stringify(loaded.body));
+    assert.equal(loaded.body.service_response.categories, 5);
+    assert.equal((await callAction(token, "import_items", { household: "Home", items: { A: [{}] } })).status, 400);
+    await syncNow(leo);
+    await leo.locator("#view option", { hasText: "Corner Market" }).waitFor({ state: "attached", timeout: 15_000 });
+  });
+  await test("typing offers items that already have a category", async () => {
+    await leo.fill("#name", "onio");
+    assert.deepEqual(await leo.locator("#suggestions .name").allTextContents(), ["Green Onions"]);
+    await leo.fill("#name", "b");
+    await shot(leo, "suggestions");
+    await leo.locator("#suggestions button").filter({ hasText: "Bananas" }).click();
+    for (const name of ["green onions", "Butter", "Tortillas", "Black Beans", "Duct Tape", "Batteries"]) await addItem(leo, name);
+    await status(leo, "Up to date");
+    const shown = await groupsOf(leo);
+    assert.deepEqual(shown.slice(0, 5), [
+      "Black Beans Aisle | Black Beans", "Dairy | Butter", "International | Tortillas",
+      "Produce | Bananas | Green Onions", "Tools | Batteries | Duct Tape",
+    ]);
+    assert.match(shown[5], /^Uncategorized \| .*Bread/);
+    assert.equal(shown.length, 6);
+  });
+  await test("a list shows its own items, a store shows its lists in walking order", async () => {
+    await leo.selectOption("#view", { label: "Hardware store" });
+    assert.deepEqual(await groupsOf(leo), ["Tools | Batteries | Duct Tape"]);
+    await leo.selectOption("#view", { label: "Corner Market" });
+    const shown = await groupsOf(leo);
+    assert.deepEqual(shown.slice(0, 5), [
+      "International | Tortillas", "Dairy | Butter", "Produce | Bananas | Green Onions",
+      "Black Beans Aisle | Black Beans", "Tools | Batteries",
+    ]);
+    assert.match(shown[5], /^Uncategorized/);
+    await shot(leo, "store");
+  });
+  await test("one store can keep an item in a different category", async () => {
+    await row(leo, "Black Beans").getByRole("button").click();
+    await leo.getByLabel("Corner Market").selectOption({ label: "International" });
+    await leo.getByLabel("Quantity").fill("3 cans");
+    await leo.getByLabel("Brand").fill("Acme");
+    await shot(leo, "details");
+    await leo.locator("#details").getByRole("button", { name: "Save" }).click();
+    assert.equal((await groupsOf(leo))[0], "International | Black Beans | Tortillas");
+    assert.equal(await row(leo, "Black Beans").locator(".extra").textContent(), "3 cans · Acme");
+    await leo.selectOption("#view", "");
+    assert.equal((await groupsOf(leo))[0], "Black Beans Aisle | Black Beans");
+  });
+  await test("filing a new item once is remembered, for everyone and offline", async () => {
+    setMode("down");
+    await row(leo, "Bread").getByRole("button").click();
+    await leo.getByLabel("Usual category").selectOption({ label: "New category…" });
+    await leo.getByLabel("New category's name").fill("Bakery");
+    await leo.locator("#details").getByRole("button", { name: "Save" }).click();
+    assert.ok((await groupsOf(leo)).includes("Bakery | Bread"));
+    setMode("up");
+    await syncNow(leo);
+    await status(leo, "Up to date");
+    await sam.locator("#items h2", { hasText: "Bakery" }).waitFor({ timeout: 15_000 });
+    await row(leo, "Bread").getByRole("checkbox").check();
+    await leo.click("#complete");
+    await addItem(leo, "bread");
+    assert.ok((await groupsOf(leo)).includes("Bakery | Bread"));
+  });
+  await test("checked items move to the bottom of their category", async () => {
+    await row(leo, "Bananas").getByRole("checkbox").check();
+    assert.ok((await groupsOf(leo)).includes("Produce | Green Onions | Bananas"));
+    await row(leo, "Bananas").getByRole("checkbox").uncheck();
+  });
+  await test("an item with two lists is checked off everywhere at once", async () => {
+    await leo.selectOption("#view", { label: "Tool Barn" });
+    await row(leo, "Batteries").getByRole("checkbox").check();
+    await leo.selectOption("#view", { label: "Corner Market" });
+    assert.equal(await row(leo, "Batteries").getByRole("checkbox").isChecked(), true);
+    await leo.click("#complete");
+    await leo.selectOption("#view", { label: "Hardware store" });
+    assert.deepEqual(await groupsOf(leo), ["Tools | Duct Tape"]);
+  });
+  await test("picking an item while looking at another list puts it on that list too", async () => {
+    await addItem(leo, "Apples");
+    await leo.getByText("It's now on Hardware store too").waitFor();
+    assert.ok((await groupsOf(leo)).includes("Produce | Apples"));
+    await leo.selectOption("#view", "");
+  });
+  await test("a name that is taken is refused, and explained", async () => {
+    await row(leo, "Butter").getByRole("button").click();
+    await leo.getByLabel("Name", { exact: true }).fill("bananas");
+    await leo.locator("#details").getByRole("button", { name: "Save" }).click();
+    await leo.getByText("There is already one called Bananas.").waitFor();
+    await leo.locator("#details").getByRole("button", { name: "Cancel" }).click();
+    assert.ok((await names(leo)).includes("Butter"));
+  });
+  await test("stores and their walking order can be changed in the app", async () => {
+    await openSetting(leo, "Stores", "Corner Market");
+    await leo.getByRole("button", { name: "Move Produce up" }).click();
+    await leo.getByLabel("Add a category at the end").selectOption({ label: "Tools" });
+    await leo.getByLabel("Place of Tools").fill("1");
+    await leo.getByLabel("Place of Tools").press("Tab");
+    assert.deepEqual(await leo.locator("#order .name").allTextContents(), ["Tools", "International", "Produce", "Dairy"]);
+    await shot(leo, "store-order");
+    await leo.locator("#settings").getByRole("button", { name: "Back" }).click();
+    await leo.getByLabel("New store").fill("Farm Stand");
+    await leo.locator("#settings").getByRole("button", { name: "Add" }).click();
+    await leo.getByRole("heading", { name: "Farm Stand" }).waitFor();
+    await closeSettings(leo);
+    await status(leo, "Up to date");
+    const { households } = await serverState(token);
+    assert.deepEqual(households[0].stores.map((s) => [s.name, s.order.length]), [["Corner Market", 4], ["Tool Barn", 0], ["Farm Stand", 0]]);
+  });
+  await test("items and categories can be found, changed and deleted in the app", async () => {
+    leo.on("dialog", (dialog) => dialog.accept());
+    await openSetting(leo, "Items");
+    await leo.getByLabel("Search items").fill("yog");
+    await leo.locator("#settings ul button").click();
+    await leo.locator("#details").getByRole("button", { name: "Delete item" }).click();
+    await leo.locator("#settings").getByRole("button", { name: "Back" }).click();
+    await leo.locator("#settings ul button").filter({ hasText: "Categories" }).click();
+    await leo.locator("#settings ul button").filter({ hasText: "International" }).click();
+    await leo.getByRole("button", { name: "Delete category" }).click();
+    await closeSettings(leo);
+    await status(leo, "Up to date");
+    const [home] = (await serverState(token)).households;
+    assert.equal(Object.values(home.items).some((i) => i.name === "Yogurt"), false);
+    assert.equal(home.categories.some((c) => c.name === "International"), false);
+    assert.match((await groupsOf(leo)).at(-1), /^Uncategorized.*Tortillas/);
+  });
+  await test("two households stay apart, and someone in both can switch", async () => {
+    const made = await callAction(token, "copy_household", { household: "Home", new_household: "Cabin", leave_out: ["Butter"] });
+    assert.equal(made.status, 200, JSON.stringify(made.body));
+    await syncNow(leo);
+    await leo.waitForTimeout(500);
+    await openSetting(leo, "Households and people", "Cabin");
+    await leo.locator("#settings").getByRole("checkbox", { name: "Owner" }).check();
+    await closeSettings(leo);
+    await leo.locator("#household").waitFor({ timeout: 15_000 });
+    await leo.selectOption("#household", { label: "Cabin" });
+    assert.deepEqual(await names(leo), []);
+    await addItem(leo, "Firewood");
+    await addItem(leo, "Bananas");
+    await status(leo, "Up to date");
+    await shot(leo, "households");
+    await syncNow(sam);
+    await status(sam, "Up to date");
+    assert.equal(await sam.isVisible("#household"), false);
+    assert.equal((await names(sam)).includes("Firewood"), false);
+    await leo.selectOption("#household", { label: "Home" });
+    assert.equal((await names(leo)).includes("Firewood"), false);
+  });
   await test("Home Assistant's own app in the same browser does not break offline use", async () => {
     await leo.goto(`${ORIGIN}/`);
     await leo.waitForTimeout(4000);
@@ -264,22 +458,21 @@ async function test(name, run) {
     await status(leo, "Up to date");
   });
   await test("the list survives the integration restarting", async () => {
-    const before = (await api(SYNC, { token, json: { ops: [] } })).body.items;
+    const before = await serverState(token);
     await ws(token, [{ type: "config_entries/disable", entry_id: entryId, disabled_by: "user" }]);
     assert.equal((await api(SYNC, { token, json: { ops: [] } })).status, 503);
     await ws(token, [{ type: "config_entries/disable", entry_id: entryId, disabled_by: null }]);
-    assert.deepEqual((await api(SYNC, { token, json: { ops: [] } })).body.items, before);
+    assert.deepEqual(await serverState(token), before);
   });
   await test("turning off an account cuts it off, and keeps its unsent changes", async () => {
     await ws(token, [{ type: "config/auth/update", user_id: samId, is_active: false }]);
     await addItem(sam, "Not sent");
     await sam.getByText("Please sign in again").waitFor();
     assert.equal((await names(sam)).includes("Not sent"), true);
-    const server = (await api(SYNC, { token, json: { ops: [] } })).body.items;
-    assert.equal(server.some((item) => item.name === "Not sent"), false);
+    assert.equal((await serverList(token)).includes("Not sent"), false);
     await ws(token, [{ type: "config/auth/update", user_id: samId, is_active: true }]);
     await signIn(sam, "sam");
-    await leo.getByText("Not sent").waitFor({ timeout: 15_000 });
+    await row(leo, "Not sent").waitFor({ timeout: 15_000 });
   });
   await test("signing out clears the phone and cancels its access", async () => {
     await sam.click("#checks summary");
@@ -295,9 +488,11 @@ async function test(name, run) {
     assert.deepEqual([...leo.problems, ...sam.problems], []);
   });
 
-  await leo.click("#checks summary");
-  await leo.waitForTimeout(300);
-  await shot(leo, "phone-check");
+  if (results.every(Boolean)) {
+    await leo.click("#checks summary");
+    await leo.waitForTimeout(300);
+    await shot(leo, "phone-check");
+  }
   await browser.close();
   setMode("down");
   relay.close();

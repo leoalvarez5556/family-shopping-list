@@ -16,22 +16,32 @@
   </head>
   <body>
     <header>
-      <h1>Shopping list</h1>
+      <div class="bar">
+        <h1 id="title">Shopping list</h1>
+        <select id="household" aria-label="Household" hidden></select>
+        <button id="open-settings" type="button" hidden>Settings</button>
+      </div>
       <p id="status" role="status"></p>
     </header>
     <main>
       <p id="message" class="message" role="alert" hidden></p>
       <section id="welcome" hidden>
-        <p>Sign in with your Home Assistant account to see the family list.</p>
+        <p>Sign in with your Home Assistant account to see your household's list.</p>
       </section>
       <button id="sign-in" class="primary" type="button" hidden>Sign in</button>
+      <p id="no-household" hidden>
+        You're signed in, but you aren't in a household yet. Ask the person who runs Home Assistant to add you.
+      </p>
       <section id="list" hidden>
+        <label for="view" class="sr">Show</label>
+        <select id="view"></select>
         <form id="add">
           <label for="name" class="sr">Add an item</label>
-          <input id="name" maxlength="200" placeholder="Add an item" autocomplete="off" enterkeyhint="done" />
+          <input id="name" maxlength="200" placeholder="Add an item" autocomplete="off" autocapitalize="words" enterkeyhint="done" />
           <button class="primary">Add</button>
         </form>
-        <ul id="items"></ul>
+        <ul id="suggestions" aria-label="Your items" hidden></ul>
+        <div id="items"></div>
         <p id="empty">Nothing on the list yet.</p>
         <button id="complete" type="button" hidden>Shopping complete</button>
       </section>
@@ -41,5 +51,8 @@
         <button id="sign-out" type="button" hidden>Sign out</button>
       </details>
     </main>
+    <p id="toast" role="status" hidden></p>
+    <dialog id="details" aria-labelledby="details-title"></dialog>
+    <dialog id="settings" aria-labelledby="settings-title"></dialog>
   </body>
 </html>

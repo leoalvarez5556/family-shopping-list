@@ -4,7 +4,7 @@ const PREFIX = "family-shopping-list-";
 const CACHE = `${PREFIX}__VERSION__`;
 const BASE = "/family_shopping_list/";
 const FILES = [
-  "", "app.js", "app.css", "manifest.webmanifest",
+  "", "app.js", "dom.js", "model.js", "settings.js", "app.css", "manifest.webmanifest",
   "icon-180.png", "icon-192.png", "icon-512.png",
 ].map((name) => BASE + name);
 

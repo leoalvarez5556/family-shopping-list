@@ -6,6 +6,7 @@ from unittest.mock import patch
 from custom_components.family_shopping_list import alexa
 from custom_components.family_shopping_list.alexa import AlexaImport
 from custom_components.family_shopping_list.shopping_data import ShoppingData
+from homeassistant.auth.const import GROUP_ID_ADMIN
 from homeassistant.components.todo import (
     TodoItem,
     TodoItemStatus,
@@ -14,13 +15,13 @@ from homeassistant.components.todo import (
 )
 from homeassistant.components.todo.const import DATA_COMPONENT
 from homeassistant.components.todo.services import async_setup_services
-from homeassistant.config_entries import ConfigEntries
 from homeassistant.core import CoreState, HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
-from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.helpers.entity_component import EntityComponent
 from homeassistant.helpers.storage import Store
 from homeassistant.util.file import WriteError
+
+from .helpers import add, check, on_list, prepare
 
 OPEN = TodoItemStatus.NEEDS_ACTION
 DONE = TodoItemStatus.COMPLETED
@@ -65,11 +66,7 @@ def run(tmp_path, scenario, *lists, platform="alexa_devices"):
     async def main():
         hass = HomeAssistant(str(tmp_path))
         try:
-            hass.config_entries = ConfigEntries(hass, {})
-            await hass.config_entries.async_initialize()
-            dr.async_setup(hass)
-            await dr.async_load(hass, load_empty=True)
-            await er.async_load(hass, load_empty=True)
+            await prepare(hass)
             component = EntityComponent(alexa._LOGGER, "todo", hass)
             hass.data[DATA_COMPONENT] = component
             async_setup_services(hass)
@@ -77,6 +74,7 @@ def run(tmp_path, scenario, *lists, platform="alexa_devices"):
             component._platforms["todo"].platform_data.platform_name = platform
             await component.async_add_entities(lists)
             data = ShoppingData(hass)
+            data.leo = await hass.auth.async_create_user("Leo", group_ids=[GROUP_ID_ADMIN])
             await data.async_load()
             await scenario(hass, data)
         finally:
@@ -86,7 +84,11 @@ def run(tmp_path, scenario, *lists, platform="alexa_devices"):
 
 
 def names(data):
-    return sorted(item["name"] for item in data.items)
+    return on_list(data.households[0])
+
+
+def items(data):
+    return list(data.households[0]["items"].values())
 
 
 def test_open_items_move_and_everything_else_stays(tmp_path):
@@ -96,7 +98,7 @@ def test_open_items_move_and_everything_else_stays(tmp_path):
 
     async def scenario(hass, data):
         await AlexaImport(hass, data).async_import()
-        assert [(i["name"], i["added_by"]) for i in data.items] == [("Milk", "Alexa")]
+        assert [(i["name"], i["wanted"]["by"]) for i in items(data)] == [("Milk", "Alexa")]
         assert shop.names == ["Eggs"]
         assert todo.names == ["Call mom"]
         assert custom.names == ["Bread"]
@@ -109,7 +111,7 @@ def test_another_integrations_list_is_ignored(tmp_path):
 
     async def scenario(hass, data):
         await AlexaImport(hass, data).async_import()
-        assert data.items == []
+        assert items(data) == []
         assert shop.names == ["Milk"]
 
     run(tmp_path, scenario, shop, platform="something_else")
@@ -137,7 +139,7 @@ def test_a_failed_save_leaves_the_item_with_alexa(tmp_path):
         with patch.object(Store, "_async_write_data", side_effect=WriteError("full")):
             await importer.async_import()
         assert shop.names == ["Milk"]
-        assert data.items == []
+        assert items(data) == []
         await importer.async_import()
         assert names(data) == ["Milk"]
         assert shop.names == []
@@ -155,14 +157,15 @@ def test_a_failed_removal_is_retried_without_adding_twice(tmp_path):
         assert shop.names == ["Milk"]
 
         # Bought and cleared, and Home Assistant restarted, before the retry.
-        ids = [i["id"] for i in data.items]
-        ops = [{"op_id": f"c{i}", "type": "check", "id": i, "checked": True} for i in ids]
-        await data.async_sync([*ops, {"op_id": "x", "type": "complete", "ids": ids}], "Sam")
+        ids = [i["id"] for i in items(data)]
+        ops = [check(f"c{n}", i) for n, i in enumerate(ids)]
+        ops.append({"op_id": "x", "type": "complete", "ids": ids})
+        await data.async_sync(ops, data.leo)
         again = ShoppingData(hass)
         await again.async_load()
         shop.fail = set()
         await AlexaImport(hass, again).async_import()
-        assert again.items == []
+        assert names(again) == []
         assert shop.names == []
 
     run(tmp_path, scenario, shop)
@@ -174,18 +177,17 @@ def test_an_item_already_wanted_is_not_added_again(tmp_path):
     )
 
     async def scenario(hass, data):
-        add = {"op_id": "a", "type": "add", "id": "a", "name": "Milk"}
-        await data.async_sync([add], "Sam")
+        await data.async_sync([add("a", "a", "Milk")], data.leo)
         await AlexaImport(hass, data).async_import()
         assert names(data) == ["Eggs", "Milk"]
         assert shop.names == []
 
         # Once it is checked off, asking again means it is needed again.
-        check = {"op_id": "b", "type": "check", "id": "a", "checked": True}
-        await data.async_sync([check], "Sam")
+        await data.async_sync([check("b", "a")], data.leo)
+        assert names(data) == ["Eggs", "x Milk"]
         shop.hear("9", "milk")
         await AlexaImport(hass, data).async_import()
-        assert names(data) == ["Eggs", "Milk", "milk"]
+        assert names(data) == ["Eggs", "Milk"]
 
     run(tmp_path, scenario, shop)
 
@@ -227,5 +229,49 @@ def test_watching_catches_up_then_follows_changes_then_stops(tmp_path):
         shop.hear("5", "Salt")
         await asyncio.sleep(0.2)
         assert shop.names == ["Salt"]
+
+    run(tmp_path, scenario, shop)
+
+
+def test_a_spoken_name_finds_the_item_people_already_have(tmp_path):
+    spoken = ["chick fil a sauce", "Avocado", "leo's pills", "cherry", "potato", "Dragonfruit"]
+    shop = FakeList("Shopping", "shop", [item(str(n), s) for n, s in enumerate(spoken)])
+
+    async def scenario(hass, data):
+        await data.async_import(
+            {
+                "household": "Home",
+                "lists": ["Grocery", "Costco"],
+                "items": {
+                    "Sauces": ["Chick-fil-A Sauce"],
+                    "Produce": [{"name": "Avocados", "lists": ["Costco"]}, "Cherries"],
+                    "Pharmacy": ["Leo’s Pills"],
+                    "Two": ["Potatoes", "Potato."],
+                },
+                "stores": {},
+            }
+        )
+        await AlexaImport(hass, data).async_import()
+        # With both Potatoes and Potato. it can't tell, so it keeps what it heard.
+        assert names(data) == sorted(
+            ["Chick-fil-A Sauce", "Avocados", "Leo’s Pills", "Cherries", "Dragonfruit", "potato"]
+        )
+        home = data.households[0]
+        costco = home["lists"][1]["id"]
+        by_name = {i["name"]: i for i in items(data)}
+        assert by_name["Avocados"]["lists"] == [costco]
+        assert by_name["Dragonfruit"]["category"] is None
+        assert by_name["Dragonfruit"]["lists"] == [home["lists"][0]["id"]]
+
+    run(tmp_path, scenario, shop)
+
+
+def test_only_the_household_that_uses_alexa_gets_the_items(tmp_path):
+    shop = FakeList("Shopping", "shop", [item("1", "Milk")])
+
+    async def scenario(hass, data):
+        await data.async_copy({"household": "Home", "new_household": "Cabin", "leave_out": []})
+        await AlexaImport(hass, data).async_import()
+        assert [on_list(h) for h in data.households] == [["Milk"], []]
 
     run(tmp_path, scenario, shop)
