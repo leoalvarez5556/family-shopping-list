@@ -18,11 +18,12 @@ Alexa, list types, categories and stores come later.
 
 ## Install the trial
 
-1. Copy `custom_components/family_shopping_list` into the `custom_components`
-   folder in Home Assistant's configuration folder.
-2. Restart Home Assistant.
-3. Go to **Settings > Devices & services > Add integration** and choose
+1. In Home Assistant's Marketplace, add this repository as a custom repository
+   (type: integration) and install **Family Shopping List**.
+2. Go to **Settings > Devices & services > Add integration** and choose
    **Family Shopping List**.
+
+Later updates need a Home Assistant restart.
 
 ## Try it on a phone
 
