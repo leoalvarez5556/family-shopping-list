@@ -192,6 +192,39 @@ async function test(name, run) {
       assert.equal((await api(SYNC, { token, json })).status, 400, JSON.stringify(json).slice(0, 40));
     }
   });
+  await test("Android can install the app, and gets a button for it", async () => {
+    const { installabilityErrors } = await (await sam.context().newCDPSession(sam)).send("Page.getInstallabilityErrors");
+    // This only lists what the test browser is, not what the app lacks.
+    assert.deepEqual(installabilityErrors.filter((e) => e.errorId !== "in-incognito"), []);
+    // The test browser never makes the offer itself, so make one.
+    const offer = (page) =>
+      page.evaluate(() => {
+        window.asked = 0;
+        window.dispatchEvent(Object.assign(new Event("beforeinstallprompt", { cancelable: true }), { prompt: () => window.asked++ }));
+      });
+    assert.equal(await sam.isVisible("#install"), false);
+    await offer(sam);
+    await shot(sam, "install");
+    await sam.click("#install");
+    assert.equal(await sam.evaluate(() => window.asked), 1);
+    assert.equal(await sam.isVisible("#install"), false);
+    await offer(sam);
+    await sam.evaluate(() => window.dispatchEvent(new Event("appinstalled")));
+    assert.equal(await sam.isVisible("#install"), false);
+    await offer(leo);
+    assert.equal(await leo.isVisible("#install"), false);
+  });
+  await test("iPhones get the steps for the home screen, until the app is on it", async () => {
+    assert.equal(await leo.getByText("Add to Home Screen").isVisible(), true);
+    await shot(leo, "iphone-steps");
+    assert.equal(await sam.isVisible("#install-steps"), false);
+    const installed = await leo.context().newPage();
+    await installed.addInitScript(() => Object.defineProperty(navigator, "standalone", { value: true }));
+    await installed.goto(APP);
+    await installed.locator("#sign-in").waitFor();
+    assert.equal(await installed.isVisible("#install-steps"), false);
+    await installed.close();
+  });
   await test("wrong password does not sign in", async () => {
     await leo.click("#sign-in");
     await leo.locator("input[name=username]").fill("owner");
@@ -209,6 +242,12 @@ async function test(name, run) {
   await test("administrator and regular user sign in with Home Assistant accounts", async () => {
     await signIn(leo, "owner");
     await signIn(sam, "sam");
+  });
+  await test("the home screen steps stay out of the way once signed in", async () => {
+    await leo.reload();
+    await status(leo, "Up to date");
+    assert.equal(await leo.isVisible("#install-steps summary"), true);
+    assert.equal(await leo.getByText("Add to Home Screen").isVisible(), false);
   });
   await test("someone who isn't in a household sees nothing until an administrator adds them", async () => {
     await sam.getByText("you aren't in a household yet").waitFor();

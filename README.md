@@ -67,7 +67,8 @@ a whole catalog, or start a household from another one.
 
 1. Open your secure (https) Home Assistant address, followed by
    `/family_shopping_list/`, in Safari on iPhone or Chrome on Android.
-2. Add it to the home screen, then open it from there and sign in.
+2. Add it to the home screen, then open it from there and sign in. Android phones get
+   an **Install app** button, and iPhones get the steps.
 3. Open **Phone check** at the bottom. "Opened from home screen" and "Ready for
    offline" should both say Yes.
 4. Turn on airplane mode, close the app completely, and open it again. Add an

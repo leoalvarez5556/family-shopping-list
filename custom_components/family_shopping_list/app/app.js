@@ -571,7 +571,7 @@ async function renderChecks(waiting) {
   const checks = {
     "Signed in as": saved.get("auth") ? saved.get("user", "…") : "Not signed in",
     "Opened from home screen":
-      navigator.standalone || matchMedia("(display-mode: standalone)").matches ? "Yes" : "No",
+      standalone() ? "Yes" : "No",
     "Ready for offline": registration?.active ? "Yes" : "No",
     "Storage protected": (await navigator.storage?.persisted?.()) ? "Yes" : "No",
     "Changes waiting": String(waiting),
@@ -613,6 +613,38 @@ $("complete").addEventListener("click", () => {
   const household = currentHousehold();
   const items = groups(household, currentView(household)).flatMap((group) => group.items);
   change({ type: "complete", ids: items.filter((item) => item.wanted.checked).map((item) => item.id) });
+});
+
+// ---- Installing ----
+const standalone = () => navigator.standalone === true || matchMedia("(display-mode: standalone)").matches;
+
+// iPhones and iPads can't be asked to install, so show how. iPads say they are
+// Macs, but Macs have no touch screen.
+const isApple = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+if (isApple && !standalone()) {
+  $("install-steps").hidden = false;
+  // Open for someone new. Someone already using it here can open it themselves.
+  $("install-steps").open = !saved.get("auth") && !saved.get("expired", false);
+}
+
+// On Android, Chrome says when the app can be installed, which is never once it
+// is. Each offer can be used once.
+let installOffer = null;
+const offerInstall = (offer) => {
+  installOffer = offer;
+  $("install").hidden = !offer;
+};
+if (/Android/.test(navigator.userAgent)) {
+  window.addEventListener("beforeinstallprompt", (event) => {
+    event.preventDefault(); // Our button takes the place of Chrome's own banner.
+    offerInstall(event);
+  });
+  window.addEventListener("appinstalled", () => offerInstall(null));
+}
+$("install").addEventListener("click", () => {
+  const offer = installOffer;
+  offerInstall(null);
+  offer?.prompt();
 });
 
 window.addEventListener("online", sync);
