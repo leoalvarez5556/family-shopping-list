@@ -6,6 +6,7 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.typing import ConfigType
 from homeassistant.loader import async_get_integration
 
+from .alexa import AlexaImport
 from .const import DOMAIN
 from .shopping_data import ShoppingData
 from .views import AppView, SyncView, load_app_files
@@ -29,6 +30,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ShoppingConfigEntry) -> 
     data = ShoppingData(hass)
     await data.async_load()
     entry.runtime_data = data
+    entry.async_on_unload(AlexaImport(hass, data).async_start())
     return True
 
 

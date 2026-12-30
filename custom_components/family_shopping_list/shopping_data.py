@@ -9,6 +9,7 @@ from copy import deepcopy
 from typing import Any
 
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
@@ -44,6 +45,11 @@ def _apply(items: dict[str, dict[str, Any]], op: dict[str, Any], user: str) -> N
                 raise InvalidOp("name too long")
             if item_id in items:
                 raise InvalidOp("id already used")
+            if op.get("if_missing") is True and any(
+                not item["checked"] and item["name"].casefold() == name.casefold()
+                for item in items.values()
+            ):
+                return
             if len(items) >= MAX_ITEMS:
                 raise InvalidOp("list is full")
             items[item_id] = {
@@ -93,6 +99,12 @@ class ShoppingData:
         """Return the items."""
         return list(self._items.values())
 
+    async def _async_save(self, data: dict[str, Any]) -> None:
+        """Save, and make sure of it. The store only logs a failed write."""
+        await self._store.async_save(data)
+        if await self._store.async_load() != data:
+            raise HomeAssistantError("The shopping list could not be saved")
+
     async def async_sync(self, ops: list[Any], user: str) -> dict[str, Any]:
         """Apply changes in order, save, and return the resulting list."""
         async with self._lock:
@@ -117,7 +129,7 @@ class ShoppingData:
                 while len(done) > MAX_REMEMBERED_OPS:
                     del done[next(iter(done))]
                 # Save before answering: the phone forgets a change once acked.
-                await self._store.async_save(
+                await self._async_save(
                     {"items": list(items.values()), "done": list(done)}
                 )
                 self._items = items

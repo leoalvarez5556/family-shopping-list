@@ -3,9 +3,9 @@
 A shared shopping list that runs inside Home Assistant, opens from the phone's
 home screen, and keeps working without a signal.
 
-**Status: step 1 of 5, a bare-bones trial.** It has one plain list. Its purpose
-is to prove sign-in, remote access and offline use before the full app is built.
-Alexa, list types, categories and stores come later.
+**Status: step 2 of 5, a bare-bones trial.** It has one plain list. Its purpose
+is to prove sign-in, remote access, offline use and Alexa before the full app is
+built. List types, categories and stores come later.
 
 ## How it works
 
@@ -15,6 +15,22 @@ Alexa, list types, categories and stores come later.
   sent when the app is open and connected.
 - Each change has an id, so a change that is sent twice is applied once.
 - The list is saved in Home Assistant's own storage, so its backups include it.
+
+## Alexa
+
+Say "Alexa, add milk to my shopping list". This needs Home Assistant's own
+**Alexa Devices** integration, signed in to the Amazon account your Echos use.
+There is nothing to set up in this app.
+
+- Open items on Alexa's built-in shopping list move to the family list, marked as
+  added by Alexa. Other Alexa lists and completed items are left alone.
+- An item is taken off Alexa's list only after the family list is saved.
+- An item that is already on the family list and not checked off is not added
+  again.
+- Items added while Home Assistant was off move over when it starts.
+- If the live connection to Amazon drops for a moment, an item added during the gap
+  can wait until the next Alexa item or a restart. Alexa Devices does not re-read
+  the list by itself.
 
 ## Install the trial
 
